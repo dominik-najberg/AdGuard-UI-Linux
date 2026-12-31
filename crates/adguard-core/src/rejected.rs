@@ -44,6 +44,19 @@
 //! The day bound keeps a run of several weeks from adding up its odd healthy
 //! line into an alarm.
 //!
+//! # Not this machine's own servers
+//!
+//! AdGuard logs the same line when the *server* is what broke the handshake. On
+//! 31 December 2026 the check raised its alarm over 94 of them with the CA
+//! trusted everywhere: every one named a port on `127.0.0.1`, and the two busy
+//! ports were development servers that speak only plain HTTP. The host in such
+//! a line is no guide — these named `www.gstatic.com` — so the address decides,
+//! and a loopback one is not counted.
+//!
+//! The cost is a refusal of a local HTTPS server's re-signed certificate, which
+//! goes uncounted. A CA the browsers do not trust is refused on every site, so
+//! the count still finds it.
+//!
 //! # What leaves this module
 //!
 //! A count, two times, and the names AdGuard gives the refusing programs —
@@ -54,6 +67,7 @@
 //! Nothing here escalates, spawns anything, or writes. It reads the tail of one
 //! file, and of the generation before it when a rotation has just emptied it.
 
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -142,16 +156,29 @@ fn count(tail: &str, since: i64) -> Rejections {
 }
 
 /// One refused handshake, as a time and the program AdGuard names — or `None`
-/// for every other line, and for one this cannot read in full.
+/// for every other line, for one this cannot read in full, and for a server on
+/// this machine (see the module header).
 fn refusal(line: &str) -> Option<(i64, &str)> {
     let (_, rest) = line.split_once(MARKER)?;
-    let (app, _) = rest.split_once('#')?;
+    let (app, rest) = rest.split_once('#')?;
     if app.is_empty() || app.contains(|c: char| c.is_whitespace() || c == '\'') {
+        return None;
+    }
+    if rest.split_once('#').is_some_and(|(address, _)| is_loopback(address)) {
         return None;
     }
     let mut fields = line.split_whitespace();
     let at = crate::access::epoch(fields.next()?, fields.next()?)?;
     Some((at, app))
+}
+
+/// Whether a logged `<ip>:<port>` is this machine. An address this cannot read
+/// is not, so its line still counts.
+fn is_loopback(address: &str) -> bool {
+    address
+        .rsplit_once(':')
+        .and_then(|(ip, _)| ip.trim_matches(['[', ']']).parse::<IpAddr>().ok())
+        .is_some_and(|ip| ip.to_canonical().is_loopback())
 }
 
 #[cfg(test)]
@@ -191,6 +218,42 @@ mod tests {
         ] {
             assert_eq!(refusal(other), None, "{other}");
         }
+    }
+
+    /// The lines of 31 December: a plain HTTP server on this machine, under the
+    /// name of a public host. Only the measured form is IPv4; the IPv6 ones are
+    /// the ways the address could be written.
+    #[test]
+    fn a_server_on_this_machine_is_not_a_refusal() {
+        for address in ["127.0.0.1:5338", "127.0.1.1:443", "[::1]:5338", "::1:5338", "[::ffff:127.0.0.1]:5338"] {
+            let local = line("12:01:25", "chrome").replace("142.250.130.101:443", address);
+            assert!(local.contains(address));
+            assert_eq!(refusal(&local), None, "{address}");
+        }
+    }
+
+    /// Everything else counts as before: a LAN server, a public IPv6 one, and
+    /// an address in a form this does not know.
+    #[test]
+    fn a_server_elsewhere_still_counts() {
+        for address in ["192.168.1.10:443", "[2a00:1450:4001:80b::200e]:443", "unknown"] {
+            let remote = line("12:01:25", "chrome").replace("142.250.130.101:443", address);
+            assert!(remote.contains(address));
+            assert!(refusal(&remote).is_some(), "{address}");
+        }
+    }
+
+    /// Local failures neither raise the alarm nor hide the real refusals
+    /// among them.
+    #[test]
+    fn local_servers_do_not_raise_the_alarm() {
+        let local = line("12:01:25", "chrome").replace("142.250.130.101:443", "127.0.0.1:5336");
+        let mut log = vec![local; THRESHOLD * 5];
+        log.push(line("12:02:00", "firefox"));
+        let found = count(&log.join("\n"), 0);
+        assert_eq!(found.count, 1);
+        assert_eq!(found.apps, ["firefox"]);
+        assert!(!found.alarming());
     }
 
     /// The run's edge: a refusal before the daemon started belongs to a run a
