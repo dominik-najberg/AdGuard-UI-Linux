@@ -53,6 +53,12 @@
     application is its first release.
   -->
   <releases>
+    <release version="1.15.1" type="stable" date="2026-12-31">
+      <url type="details">https://github.com/dominik-najberg/AdGuard-UI-Linux/releases/tag/v1.15.1</url>
+      <description>
+        <p>Diagnostics no longer reports refused certificates because of failed connections to servers on your own computer, such as a development server that speaks only plain HTTP.</p>
+      </description>
+    </release>
     <release version="1.15.0" type="stable" date="2026-11-26">
       <url type="details">https://github.com/dominik-najberg/AdGuard-UI-Linux/releases/tag/v1.15.0</url>
       <description>
