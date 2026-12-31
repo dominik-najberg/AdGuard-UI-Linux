@@ -11,6 +11,14 @@ This file is the one changelog.
 
 ---
 
+## 1.15.1 — 31 December 2026
+
+### No false alarm about refused certificates from local servers
+
+Diagnostics could report *Refused certificates* in red, and send you to the Protection page, when nothing was wrong with AdGuard's certificate. AdGuard writes the same line to its log when a server breaks a secure connection as when a browser refuses the certificate, and a development server on your own computer that speaks only plain HTTP can produce many of them. Connections to servers on your own computer are no longer counted. Refusals on every other site still are.
+
+---
+
 ## 1.15.0 — 26 November 2026
 
 ### Updates for your userscripts
